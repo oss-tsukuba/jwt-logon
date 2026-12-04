@@ -1,3 +1,41 @@
+Release note for JWT logon 1.2.0
+================================
+
+[2026.12.4]
+
+New feature
+* --allow-http option to allow http:// for the URL of a JWT server
+
+Updated feature
+* the URL of a JWT server should start with https:// unless the
+  --allow-http option is specified, not to send the passphrase in
+  clear text.  Other URLs are skipped
+* the directory /tmp/jwt_user_u$UID to store the JWT should be owned
+  by the user, and should not be writable by group or others.  A
+  symbolic link is not allowed
+* the -s option takes precedence over the JWT_SERVER_URL environment
+  variable.  JWT servers in JWT_SERVER_URL were used in addition to
+  those specified by the -s option
+* pass the passphrase as it is, even if it includes backslashes or
+  special characters
+* accept only the characters allowed for a bearer token as the JWT,
+  and limit the size of the response, not to overwrite a valid JWT by
+  an error page
+* jwt-change-passphrase does not display a response including control
+  characters
+* do not send an empty passphrase
+* do not create the directory to store the JWT by the -V option or a
+  usage error
+* exit with 1 when the JWT is not obtained from any JWT server
+
+Bug fix
+* the passphrase is visible to other users by ps(1)
+* the JWT can be stolen, or a file can be overwritten by another user
+  who creates the directory to store the JWT in advance
+* an interrupt at the passphrase prompt does not stop jwt-logon and
+  jwt-change-passphrase
+* pathname patterns in the URL of a JWT server are expanded
+
 Release note for JWT logon 1.1.0
 ================================
 
