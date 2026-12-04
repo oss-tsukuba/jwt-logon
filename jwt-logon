@@ -2,24 +2,36 @@
 
 VERSION=1.1.0
 CURL=curl
+MAX_SIZE=1048576
 
 CMDNAME=$(basename $0)
 
 usage()
 {
-  echo >&2 "Usage: $CMDNAME [-s URL] [-l USER] [-V]"
+  echo >&2 "Usage: $CMDNAME [-s URL] [-l USER] [--allow-http] [-V]"
   exit 2
 }
 
-if [ -z $JWT_USER_PATH ]; then
-  USER_ID=`id -u`
+umask 077
+USER_ID=`id -u`
+if [ -z "$JWT_USER_PATH" ]; then
   DOWNLOAD_FOLDER=/tmp/jwt_user_u$USER_ID
   DOWNLOAD_PATH="${DOWNLOAD_FOLDER}/token.jwt"
+  mkdir -p "$DOWNLOAD_FOLDER"
+  # /tmp is shared.  refuse a directory prepared by someone else, a
+  # symbolic link, or a directory writable by other users.
+  # this is the same condition as jwt-agent and Gfarm
+  if [ -z "$(find "$DOWNLOAD_FOLDER" -prune -type d -user "$USER_ID" \
+	! -perm -020 ! -perm -002 2>/dev/null)" ]; then
+    echo >&2 "$CMDNAME: $DOWNLOAD_FOLDER: must be a directory owned by" \
+	"you, and not writable by group or others"
+    exit 1
+  fi
 else
   DOWNLOAD_PATH=$JWT_USER_PATH
+  DOWNLOAD_FOLDER=`dirname "$DOWNLOAD_PATH"`
+  mkdir -p "$DOWNLOAD_FOLDER"
 fi
-umask 077; mkdir -p `dirname $DOWNLOAD_PATH`
-TMP_PATH=`dirname $DOWNLOAD_PATH`/token.tmp
 
 if [ -n $JWT_SERVER_URL ]; then
   BASE_URL=$JWT_SERVER_URL
@@ -29,9 +41,14 @@ if [ -n $LOGNAME ]; then
   ACCOUNT=$LOGNAME
 fi
 
-while getopts s:l:V OPT
+ALLOW_HTTP=
+while getopts s:l:V-: OPT
 do
   case $OPT in
+    -) case $OPTARG in
+	 allow-http) ALLOW_HTTP=1 ;;
+	 *) usage ;;
+       esac ;;
     s) BASE_URL=$BASE_URL" ""$OPTARG" ;;
     l) ACCOUNT="$OPTARG" ;;
     V) echo $CMDNAME version $VERSION
@@ -46,14 +63,20 @@ fi
 
 if [ -t 0 ]; then
   printf "Passphrase: "
-  trap "stty echo" HUP INT QUIT TERM
+  trap 'stty echo; echo; exit 1' HUP INT QUIT TERM
   stty -echo
-  read PASS
+  IFS= read -r PASS
   stty echo
 
   echo
 else
-  read PASS
+  IFS= read -r PASS
+fi
+
+# do not send an empty passphrase, which is recorded as a failure
+if [ -z "$PASS" ]; then
+  echo >&2 "$CMDNAME: empty passphrase"
+  exit 1
 fi
 
 set -- $BASE_URL
@@ -65,9 +88,28 @@ do
 
     echo "$u"
 
-    COMMAND="$CURL -f -sS -m 10 -X POST -d user=$ACCOUNT -d pass=$PASS $URL"
+    # do not send the passphrase in cleartext
+    # unless --allow-http is specified
+    case $u in
+	https://*) PROTO='=https' ;;
+	http://*)
+	   if [ -z "$ALLOW_HTTP" ]; then
+	       echo >&2 "$CMDNAME: $u: not an https URL, skipped" \
+		   "(specify --allow-http to allow)"
+	       continue
+	   fi
+	   echo >&2 "$CMDNAME: warning: passphrase is sent in cleartext"
+	   PROTO='=http' ;;
+	*) echo >&2 "$CMDNAME: $u: not an https URL, skipped"
+	   continue ;;
+    esac
 
-    JWT=`$COMMAND`
+    # pass the passphrase by the standard input, not by the command-line
+    # argument that is visible to other users via ps(1)
+    JWT=`printf '%s' "$PASS" | "$CURL" -f -sS -m 10 --proto "$PROTO" \
+	--max-filesize $MAX_SIZE \
+	-X POST --data-urlencode "user=$ACCOUNT" --data-urlencode "pass@-" \
+	"$URL"`
     curl_ret=$?
     #curl's exit status is 0 at authentication error
 
@@ -88,9 +130,22 @@ do
 	fi
 	exit 1
     else
-	umask 077; echo $JWT > $TMP_PATH
-	mv $TMP_PATH $DOWNLOAD_PATH
+	# accept only characters allowed for a bearer token (RFC 6750),
+	# which covers a JWT and an opaque access token
+	case $JWT in
+	    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/=-]*)
+		echo >&2 "$CMDNAME: $u: invalid response, not an access token"
+		exit 1 ;;
+	esac
+	# mktemp does not follow a symbolic link, and fails if the file exists
+	# remove the temporary file when interrupted
+	TMP_PATH=
+	trap '[ -n "$TMP_PATH" ] && rm -f "$TMP_PATH"; exit 1' HUP INT QUIT TERM
+	TMP_PATH=`mktemp "$DOWNLOAD_FOLDER/token.XXXXXX"` || exit 1
+	printf '%s\n' "$JWT" > "$TMP_PATH" &&
+	    mv "$TMP_PATH" "$DOWNLOAD_PATH" || { rm -f "$TMP_PATH"; exit 1; }
 	echo "Output JWT to "$DOWNLOAD_PATH
 	exit 0
     fi
 done
+exit 1

@@ -8,7 +8,7 @@ jwt-change-passphrase - Change the passphrase to obtain a JSON Web Token
 
 # SYNOPSIS
 
-**jwt-change-passphrase** [-s _URL_]... [-l _user_]
+**jwt-change-passphrase** [-s _URL_]... [-l _user_] [\-\-allow-http]
 
 # DESCRIPTION
 
@@ -34,6 +34,9 @@ Also, the jwt-logon exits if all URLs are not working.
 
 -l _user_
 : specifies a user name
+
+\-\-allow-http
+: allows an http URL.  By default, only https URLs are accepted.  Note that the passphrase is sent in cleartext
 
 # ENVIRONMENT
 

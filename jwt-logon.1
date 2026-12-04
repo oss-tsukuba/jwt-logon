@@ -22,7 +22,7 @@ jwt-logon - Obtain a JSON Web Token
 .SH SYNOPSIS
 .PP
 \f[B]jwt-logon\f[R] [-s \f[I]URL\f[R]]\&...
-[-l \f[I]user\f[R]]
+[-l \f[I]user\f[R]] [--allow-http]
 .SH DESCRIPTION
 .PP
 \f[B]jwt-logon\f[R] obtains a JSON Web Token (JWT) from a JWT
@@ -50,6 +50,11 @@ specifies the URL of a JWT server
 .TP
 -l \f[I]user\f[R]
 specifies a user name
+.TP
+--allow-http
+allows an http URL.
+By default, only https URLs are accepted.
+Note that the passphrase is sent in cleartext
 .SH ENVIRONMENT
 .TP
 JWT_USER_PATH

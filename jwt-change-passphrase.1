@@ -22,7 +22,7 @@ jwt-change-passphrase - Change the passphrase to obtain a JSON Web Token
 .SH SYNOPSIS
 .PP
 \f[B]jwt-change-passphrase\f[R] [-s \f[I]URL\f[R]]\&...
-[-l \f[I]user\f[R]]
+[-l \f[I]user\f[R]] [--allow-http]
 .SH DESCRIPTION
 .PP
 \f[B]jwt-change-passphrase\f[R] changes the passphrase to obtains a JSON
@@ -49,6 +49,11 @@ specifies the URL of a JWT server
 .TP
 -l \f[I]user\f[R]
 specifies a user name
+.TP
+--allow-http
+allows an http URL.
+By default, only https URLs are accepted.
+Note that the passphrase is sent in cleartext
 .SH ENVIRONMENT
 .TP
 JWT_SERVER_URL

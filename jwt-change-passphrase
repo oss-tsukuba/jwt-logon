@@ -1,6 +1,7 @@
 #!/bin/sh
 
 CURL=curl
+MAX_SIZE=65536
 
 CMDNAME=$(basename $0)
 
@@ -12,31 +13,43 @@ if [ -n $LOGNAME ]; then
   ACCOUNT=$LOGNAME
 fi
 
-while getopts s:l:p: OPT
+ALLOW_HTTP=
+while getopts s:l:p:-: OPT
 do
   case $OPT in
+    "-" ) case $OPTARG in
+            allow-http) ALLOW_HTTP=1 ;;
+            *) echo "Usage: $CMDNAME [-s URL] [-l USER] [--allow-http]" 1>&2
+               exit 1 ;;
+          esac ;;
     "s" ) BASE_URL=$BASE_URL" ""$OPTARG" ;;
     "l" ) ACCOUNT="$OPTARG" ;;
-      * ) echo "Usage: $CMDNAME [-s URL] [-l USER]" 1>&2
+      * ) echo "Usage: $CMDNAME [-s URL] [-l USER] [--allow-http]" 1>&2
           exit 1 ;;
   esac
 done
 
 if [ -z "$BASE_URL" -o -z "$ACCOUNT" ]; then
- echo "Usage: $CMDNAME [-s URL] [-l USER]" 1>&2
+ echo "Usage: $CMDNAME [-s URL] [-l USER] [--allow-http]" 1>&2
  exit 1
 fi
 
 if [ -t 0 ]; then
   printf "Passphrase: "
-  trap "stty echo" HUP INT QUIT TERM
+  trap 'stty echo; echo; exit 1' HUP INT QUIT TERM
   stty -echo
-  read PASS
+  IFS= read -r PASS
   stty echo
 
   echo
 else
-  read PASS
+  IFS= read -r PASS
+fi
+
+# do not send an empty passphrase, which is recorded as a failure
+if [ -z "$PASS" ]; then
+  echo >&2 "$CMDNAME: empty passphrase"
+  exit 1
 fi
 
 set -- $BASE_URL
@@ -48,9 +61,28 @@ do
 
     echo "$u"
 
-    COMMAND="$CURL -f -sS -m 10 -X POST -d user=$ACCOUNT -d pass=$PASS $URL"
+    # do not send the passphrase in cleartext
+    # unless --allow-http is specified
+    case $u in
+	https://*) PROTO='=https' ;;
+	http://*)
+	   if [ -z "$ALLOW_HTTP" ]; then
+	       echo >&2 "$CMDNAME: $u: not an https URL, skipped" \
+		   "(specify --allow-http to allow)"
+	       continue
+	   fi
+	   echo >&2 "$CMDNAME: warning: passphrase is sent in cleartext"
+	   PROTO='=http' ;;
+	*) echo >&2 "$CMDNAME: $u: not an https URL, skipped"
+	   continue ;;
+    esac
 
-    PASSPHRASE=`$COMMAND`
+    # pass the passphrase by the standard input, not by the command-line
+    # argument that is visible to other users via ps(1)
+    PASSPHRASE=`printf '%s' "$PASS" | "$CURL" -f -sS -m 10 --proto "$PROTO" \
+	--max-filesize $MAX_SIZE \
+	-X POST --data-urlencode "user=$ACCOUNT" --data-urlencode "pass@-" \
+	"$URL"`
     curl_ret=$?
     #curl's exit status is 0 at authentication error
 
@@ -71,7 +103,15 @@ do
 	fi
 	exit 1
     else
-	echo $PASSPHRASE
+	# do not print control characters such as escape sequences sent by
+	# a server to the terminal
+	case $PASSPHRASE in
+	    *[![:print:]]*)
+		echo >&2 "$CMDNAME: $u: invalid response"
+		exit 1 ;;
+	esac
+	printf '%s\n' "$PASSPHRASE"
 	exit 0
     fi
 done
+exit 1
