@@ -5,13 +5,8 @@ MAX_SIZE=65536
 
 CMDNAME=$(basename $0)
 
-if [ -n $JWT_SERVER_URL ]; then
-  BASE_URL=$JWT_SERVER_URL
-fi
-
-if [ -n $LOGNAME ]; then
-  ACCOUNT=$LOGNAME
-fi
+BASE_URL=
+ACCOUNT=$LOGNAME
 
 ALLOW_HTTP=
 while getopts s:l:p:-: OPT
@@ -29,6 +24,11 @@ do
   esac
 done
 
+# the -s option takes precedence over JWT_SERVER_URL
+if [ -z "$BASE_URL" ]; then
+  BASE_URL=$JWT_SERVER_URL
+fi
+
 if [ -z "$BASE_URL" -o -z "$ACCOUNT" ]; then
  echo "Usage: $CMDNAME [-s URL] [-l USER] [--allow-http]" 1>&2
  exit 1
@@ -38,13 +38,16 @@ if [ -t 0 ]; then
   printf "Passphrase: "
   trap 'stty echo; echo; exit 1' HUP INT QUIT TERM
   stty -echo
-  IFS= read -r PASS
+  read -r PASS
   stty echo
 
   echo
 else
-  IFS= read -r PASS
+  read -r PASS
 fi
+# leading and trailing spaces are removed by read.  also remove a
+# carriage return at the end of the line.  this is the same as jwt-agent
+PASS=${PASS%"$(printf '\r')"}
 
 # do not send an empty passphrase, which is recorded as a failure
 if [ -z "$PASS" ]; then
@@ -52,11 +55,20 @@ if [ -z "$PASS" ]; then
   exit 1
 fi
 
+# do not expand pathname patterns such as "?" in the URL
+set -f
 set -- $BASE_URL
-for i in `seq 1 $#`
+set +f
+for u
 do
-    u=$(eval echo '$'${i})
-    u=$(echo $u | sed 's:/*$::')
+    # remove the slashes at the end of the URL
+    while :
+    do
+	case $u in
+	    */) u=${u%/} ;;
+	    *) break ;;
+	esac
+    done
     URL=${u}'/chpass'
 
     echo "$u"
